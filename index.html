@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Zomegle — Free Random Video Chat</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #171a23;
+      --surface-2: #1f2430;
+      --border: #2a3040;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #0ea5e9;
+      --accent-hover: #0284c7;
+      --green: #10b981;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Header (Joingy minimalist bar) */
+    header {
+      height: 54px;
+      padding: 0 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .logo {
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .logo-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .online-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-2);
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    .online-pill span { color: #fff; }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      background: var(--green);
+      border-radius: 50%;
+      box-shadow: 0 0 6px var(--green);
+    }
+
+    /* Landing / Lobby (Joingy centered card) */
+    #lobby {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-y: auto;
+    }
+    .lobby-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px 22px;
+      text-align: center;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+    }
+    .lobby-card h1 {
+      font-size: 24px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+    .lobby-card p.sub {
+      font-size: 14px;
+      color: var(--muted);
+      margin-bottom: 22px;
+      line-height: 1.4;
+    }
+    .section-label {
+      text-align: left;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .gender-row {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .g-pill {
+      flex: 1;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .g-pill.active {
+      border-color: var(--accent);
+      background: rgba(14, 165, 233, 0.14);
+      color: #fff;
+    }
+
+    .vip-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface-2);
+      border: 1px dashed var(--border);
+      padding: 10px 12px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      cursor: pointer;
+    }
+    .vip-row span { font-size: 13px; color: var(--muted); font-weight: 600; }
+    .vip-badge {
+      font-size: 11px;
+      font-weight: 700;
+      background: #f59e0b;
+      color: #111;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+
+    .start-btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .start-btn:hover { background: var(--accent-hover); }
+    .safety-note {
+      margin-top: 14px;
+      font-size: 11.5px;
+      color: #6b7280;
+    }
+
+    /* Main Chat Workspace (Joingy Split Layout) */
+    #workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+
+    /* Left: Video Column */
+    .video-pane {
+      flex: 1.35;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      background: #090b0f;
+      min-width: 0;
+    }
+    .video-grid {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+    }
+    .vid-box {
+      flex: 1;
+      position: relative;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      min-height: 0;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #000;
+    }
+    video.mirror { transform: scaleX(-1); }
+
+    .vid-label {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(6px);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+    }
+    .vid-controls {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      display: flex;
+      gap: 6px;
+    }
+    .mini-btn {
+      background: rgba(15, 17, 23, 0.78);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.18);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mini-btn.muted { background: var(--danger); border-color: var(--danger); }
+
+    /* Right: Chat Column */
+    .chat-pane {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      min-width: 280px;
+    }
+    #messages {
+      flex: 1;
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .msg-sys {
+      font-size: 12.5px;
+      color: var(--muted);
+      background: var(--surface-2);
+      padding: 7px 10px;
+      border-radius: 8px;
+      align-self: flex-start;
+    }
+    .msg-line { word-break: break-word; }
+    .msg-you { color: var(--green); font-weight: 700; }
+    .msg-stranger { color: var(--accent); font-weight: 700; }
+
+    /* Bottom Action Bar */
+    .chat-bar {
+      display: flex;
+      gap: 8px;
+      padding: 10px;
+      background: var(--surface-2);
+      border-top: 1px solid var(--border);
+    }
+    #nextBtn {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    #msgInput {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: #fff;
+      font-size: 14px;
+      outline: none;
+    }
+    #sendBtn {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 9px;
+      background: var(--green);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Mobile Responsive Layout */
+    @media (max-width: 768px) {
+      #workspace { flex-direction: column; }
+      .video-pane { flex: none; height: 52%; padding: 8px; }
+      .video-grid { flex-direction: row; }
+      .chat-pane { flex: 1; border-left: none; border-top: 1px solid var(--border); min-height: 0; }
+      #messages { padding: 10px; }
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo"><span class="logo-dot"></span> Zomegle</div>
+    <div class="header-right">
+      <div class="online-pill">
+        <div class="live-dot"></div>
+        <span id="onlineCount">0</span> online
+      </div>
+    </div>
+  </header>
+
+  <!-- Lobby Screen -->
+  <div id="lobby">
+    <div class="lobby-card">
+      <h1>Random Video Chat</h1>
+      <p class="sub">Meet strangers worldwide instantly. No sign-up required.</p>
+
+      <div class="section-label">I am</div>
+      <div class="gender-row">
+        <button class="g-pill active" id="g-male" onclick="setGender('male')">Male</button>
+        <button class="g-pill" id="g-female" onclick="setGender('female')">Female</button>
+      </div>
+
+      <div class="vip-row" onclick="alert('Gender Filter is a VIP feature! Coming soon.')">
+        <span>🔒 Filter by Gender</span>
+        <span class="vip-badge">VIP ONLY</span>
+      </div>
+
+      <button class="start-btn" onclick="startCamera()">Start Video Chat</button>
+      <div class="safety-note">Video chats are monitored live for safety and moderation.</div>
+    </div>
+  </div>
+
+  <!-- Live Workspace -->
+  <div id="workspace" class="hidden">
+    <div class="video-pane">
+      <div class="video-grid">
+        <div class="vid-box">
+          <video id="remoteVideo" autoplay playsinline></video>
+          <div class="vid-label" id="statusBadge">Searching...</div>
+        </div>
+        <div class="vid-box">
+          <video id="localVideo" class="mirror" autoplay muted playsinline></video>
+          <div class="vid-label">You</div>
+          <div class="vid-controls">
+            <button class="mini-btn" onclick="switchCamera()">Flip</button>
+            <button class="mini-btn" id="muteBtn" onclick="toggleMute()">Mic</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chat-pane">
+      <div id="messages"></div>
+      <div class="chat-bar">
+        <button id="nextBtn" onclick="findMatch()">Next</button>
+        <input id="msgInput" placeholder="Type a message..." onkeydown="if(event.key==='Enter') sendMessage()" />
+        <button id="sendBtn" onclick="sendMessage()">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyA0yXkYi4YjNG-WbJlMPpXYUftmWy6zXE8",
+      authDomain: "zomegle-e00ab.firebaseapp.com",
+      databaseURL: "https://zomegle-e00ab-default-rtdb.firebaseio.com",
+      projectId: "zomegle-e00ab",
+      storageBucket: "zomegle-e00ab.firebasestorage.app",
+      messagingSenderId: "686314610775",
+      appId: "1:686314610775:web:9758605ddff3be624ac312"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ]
+    };
+
+    const myId = "user_" + Math.random().toString(36).substr(2, 7);
+    let myGender = "male";
+    let facingMode = "user";
+    let isMuted = false;
+    let localStream, chatPC, adminPC, currentRoom;
+
+    db.ref("onlineUsers").on("value", snap => {
+      const data = snap.val();
+      document.getElementById("onlineCount").innerText = data ? Object.keys(data).length : 0;
+    });
+
+    function setGender(g) {
+      myGender = g;
+      document.getElementById("g-male").classList.toggle("active", g === "male");
+      document.getElementById("g-female").classList.toggle("active", g === "female");
+    }
+
+    function addSysMsg(text) {
+      const box = document.getElementById("messages");
+      const div = document.createElement("div");
+      div.className = "msg-sys";
+      div.innerText = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function startCamera() {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facingMode, width: { ideal: 480 }, height: { ideal: 360 } },
+          audio: true
+        });
+      } catch (err) {
+        alert("Camera/Mic permission required!");
+        return;
+      }
+
+      document.getElementById("lobby").classList.add("hidden");
+      document.getElementById("workspace").classList.remove("hidden");
+      document.getElementById("localVideo").srcObject = localStream;
+
+      const userRef = db.ref("onlineUsers/" + myId);
+      userRef.set({ gender: myGender, joinedAt: Date.now() });
+      userRef.onDisconnect().remove();
+      db.ref("waitingQueue/" + myId).onDisconnect().remove();
+      db.ref("adminWatch/" + myId).onDisconnect().remove();
+
+      listenForBan();
+      listenForAdminWatch();
+      findMatch();
+    }
+
+    async function switchCamera() {
+      if (!localStream) return;
+      facingMode = facingMode === "user" ? "environment" : "user";
+      try {
+        const newStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facingMode, width: { ideal: 480 }, height: { ideal: 360 } },
+          audio: false
+        });
+        const newTrack = newStream.getVideoTracks()[0];
+        const oldTrack = localStream.getVideoTracks()[0];
+        if (oldTrack) { oldTrack.stop(); localStream.removeTrack(oldTrack); }
+        localStream.addTrack(newTrack);
+
+        const localVid = document.getElementById("localVideo");
+        localVid.srcObject = localStream;
+        localVid.classList.toggle("mirror", facingMode === "user");
+
+        [chatPC, adminPC].forEach(pc => {
+          if (pc) {
+            const sender = pc.getSenders().find(s => s.track && s.track.kind === "video");
+            if (sender) sender.replaceTrack(newTrack);
+          }
+        });
+      } catch (err) {
+        facingMode = facingMode === "user" ? "environment" : "user";
+      }
+    }
+
+    function toggleMute() {
+      if (!localStream) return;
+      isMuted = !isMuted;
+      localStream.getAudioTracks().forEach(t => t.enabled = !isMuted);
+      const btn = document.getElementById("muteBtn");
+      btn.innerText = isMuted ? "Muted" : "Mic";
+      btn.classList.toggle("muted", isMuted);
+    }
+
+    async function findMatch() {
+      cleanupChat();
+      document.getElementById("statusBadge").innerText = "Searching...";
+      document.getElementById("messages").innerHTML = "";
+      addSysMsg("Looking for a random stranger...");
+
+      const queueRef = db.ref("waitingQueue");
+      const snap = await queueRef.once("value");
+      const queue = snap.val() || {};
+
+      let matchedRoom = null;
+      const candidateIds = Object.keys(queue).filter(id => id !== myId);
+
+      for (const cid of candidateIds) {
+        const c = queue[cid];
+        const res = await db.ref("waitingQueue/" + cid).transaction(cur => {
+          if (cur && cur.roomId === c.roomId) return null;
+          return;
+        });
+        if (res.committed) {
+          matchedRoom = c.roomId;
+          break;
+        }
+      }
+
+      if (matchedRoom) {
+        currentRoom = matchedRoom;
+        joinRoom(currentRoom);
+      } else {
+        currentRoom = "room_" + myId + "_" + Date.now();
+        await createRoom(currentRoom);
+        await db.ref("waitingQueue/" + myId).set({
+          id: myId,
+          roomId: currentRoom,
+          ts: Date.now()
+        });
+      }
+    }
+
+    function setupPCListeners(pc) {
+      pc.ontrack = e => document.getElementById("remoteVideo").srcObject = e.streams[0];
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
+          document.getElementById("statusBadge").innerText = "Disconnected";
+          addSysMsg("Stranger left. Click Next to find someone new.");
+        }
+      };
+    }
+
+    async function createRoom(roomId) {
+      chatPC = new RTCPeerConnection(rtcConfig);
+      localStream.getTracks().forEach(t => chatPC.addTrack(t, localStream));
+      setupPCListeners(chatPC);
+
+      const roomRef = db.ref("rooms/" + roomId);
+      chatPC.onicecandidate = e => {
+        if (e.candidate) roomRef.child("callerCandidates").push(e.candidate.toJSON());
+      };
+
+      const offer = await chatPC.createOffer();
+      await chatPC.setLocalDescription(offer);
+      await roomRef.child("offer").set({ type: offer.type, sdp: offer.sdp });
+
+      roomRef.child("answer").on("value", async snap => {
+        const answer = snap.val();
+        if (answer && chatPC && !chatPC.currentRemoteDescription) {
+          await chatPC.setRemoteDescription(new RTCSessionDescription(answer));
+          document.getElementById("statusBadge").innerText = "Stranger";
+          addSysMsg("You're now chatting with a random stranger. Say hi!");
+        }
+      });
+
+      roomRef.child("calleeCandidates").on("child_added", snap => {
+        if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(snap.val()));
+      });
+
+      listenMessages(roomId);
+    }
+
+    async function joinRoom(roomId) {
+      chatPC = new RTCPeerConnection(rtcConfig);
+      localStream.getTracks().forEach(t => chatPC.addTrack(t, localStream));
+      setupPCListeners(chatPC);
+
+      const roomRef = db.ref("rooms/" + roomId);
+      chatPC.onicecandidate = e => {
+        if (e.candidate) roomRef.child("calleeCandidates").push(e.candidate.toJSON());
+      };
+
+      const offerSnap = await roomRef.child("offer").once("value");
+      if (!offerSnap.val()) { findMatch(); return; }
+      await chatPC.setRemoteDescription(new RTCSessionDescription(offerSnap.val()));
+
+      const answer = await chatPC.createAnswer();
+      await chatPC.setLocalDescription(answer);
+      await roomRef.child("answer").set({ type: answer.type, sdp: answer.sdp });
+      document.getElementById("statusBadge").innerText = "Stranger";
+      addSysMsg("You're now chatting with a random stranger. Say hi!");
+
+      roomRef.child("callerCandidates").on("child_added", snap => {
+        if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(snap.val()));
+      });
+
+      listenMessages(roomId);
+    }
+
+    function listenMessages(roomId) {
+      db.ref("rooms/" + roomId + "/messages").on("child_added", snap => {
+        const m = snap.val();
+        const div = document.createElement("div");
+        div.className = "msg-line";
+        const isMe = m.sender === myId;
+        div.innerHTML = `<span class="${isMe ? 'msg-you' : 'msg-stranger'}">${isMe ? 'You' : 'Stranger'}:</span> `;
+        div.appendChild(document.createTextNode(m.text));
+        const box = document.getElementById("messages");
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+      });
+    }
+
+    function sendMessage() {
+      const input = document.getElementById("msgInput");
+      if (!input.value.trim() || !currentRoom) return;
+      db.ref("rooms/" + currentRoom + "/messages").push({ sender: myId, text: input.value.trim() });
+      input.value = "";
+    }
+
+    function cleanupChat() {
+      db.ref("waitingQueue/" + myId).remove();
+      if (chatPC) { chatPC.close(); chatPC = null; }
+      if (currentRoom) { db.ref("rooms/" + currentRoom).off(); currentRoom = null; }
+      document.getElementById("remoteVideo").srcObject = null;
+    }
+
+    function listenForAdminWatch() {
+      const watchRef = db.ref("adminWatch/" + myId);
+      watchRef.child("request").on("value", async snap => {
+        watchRef.child("answer").off();
+        watchRef.child("adminCandidates").off();
+        if (snap.val() === true) {
+          if (adminPC) adminPC.close();
+          adminPC = new RTCPeerConnection(rtcConfig);
+          localStream.getTracks().forEach(t => adminPC.addTrack(t, localStream));
+          adminPC.onicecandidate = e => {
+            if (e.candidate) watchRef.child("userCandidates").push(e.candidate.toJSON());
+          };
+          const offer = await adminPC.createOffer();
+          await adminPC.setLocalDescription(offer);
+          await watchRef.child("offer").set({ type: offer.type, sdp: offer.sdp });
+          watchRef.child("answer").on("value", async ansSnap => {
+            const ans = ansSnap.val();
+            if (ans && adminPC && !adminPC.currentRemoteDescription) {
+              await adminPC.setRemoteDescription(new RTCSessionDescription(ans));
+            }
+          });
+          watchRef.child("adminCandidates").on("child_added", candSnap => {
+            if (adminPC) adminPC.addIceCandidate(new RTCIceCandidate(candSnap.val()));
+          });
+        } else {
+          if (adminPC) { adminPC.close(); adminPC = null; }
+        }
+      });
+    }
+
+    function listenForBan() {
+      db.ref("banned/" + myId).on("value", snap => {
+        if (snap.val() === true) {
+          cleanupChat();
+          if (localStream) localStream.getTracks().forEach(t => t.stop());
+          document.body.innerHTML = "<h2 style='color:#ef4444;text-align:center;margin-top:80px;'>You have been kicked/banned by moderation.</h2>";
+        }
+      });
+    }
+  </script>
+</body>
+</html>
