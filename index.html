@@ -503,6 +503,7 @@ function onMatched() {
 async function findMatch() {
   if (!localStream) return;
   cleanupChat();
+  db.ref("waitingQueue").off("child_added");
   $("searchingOverlay").classList.remove("hidden");
   $("searchingText").textContent = "Searching for someone new...";
   $("remoteLabel").textContent = "Searching...";
@@ -511,22 +512,47 @@ async function findMatch() {
   $("icebreakers").classList.remove("hidden");
   addSysMsg("Looking for a random stranger...");
 
-  const snap = await db.ref("waitingQueue").once("value");
-  if (!localStream) return;
-  const queue = snap.val() || {};
-  let matchedRoom = null;
-  for (const cid of Object.keys(queue).filter(id => id !== myId)) {
-    const c = queue[cid];
-    const res = await db.ref("waitingQueue/" + cid).transaction(cur => (cur && cur.roomId === c.roomId) ? null : undefined);
-    if (res.committed) { matchedRoom = c.roomId; break; }
-  }
-  if (!localStream) return;
-  if (matchedRoom) { currentRoom = matchedRoom; joinRoom(currentRoom); }
-  else {
-    currentRoom = "room_" + myId + "_" + Date.now();
-    await createRoom(currentRoom);
+  try {
+    const snap = await db.ref("waitingQueue").once("value");
     if (!localStream) return;
-    await db.ref("waitingQueue/" + myId).set({ id: myId, roomId: currentRoom, ts: Date.now() });
+    const queue = snap.val() || {};
+    let matchedRoom = null;
+    for (const cid of Object.keys(queue).filter(id => id !== myId)) {
+      const c = queue[cid];
+      if (!c || !c.roomId) continue;
+      let claimed = false;
+      const res = await db.ref("waitingQueue/" + cid).transaction(cur => {
+        if (cur === null) { claimed = false; return null; }
+        if (cur.roomId === c.roomId) { claimed = true; return null; }
+        claimed = false;
+        return undefined;
+      });
+      if (res.committed && claimed) { matchedRoom = c.roomId; break; }
+    }
+    if (!localStream) return;
+    if (matchedRoom) {
+      currentRoom = matchedRoom;
+      await joinRoom(currentRoom);
+    } else {
+      currentRoom = "room_" + myId + "_" + Date.now();
+      const myWaitingRoom = currentRoom;
+      await createRoom(currentRoom);
+      if (!localStream || currentRoom !== myWaitingRoom) return;
+      await db.ref("waitingQueue/" + myId).set({ id: myId, roomId: currentRoom, ts: Date.now() });
+      db.ref("waitingQueue").on("child_added", s => {
+        if (isMatched || !localStream || currentRoom !== myWaitingRoom) {
+          db.ref("waitingQueue").off("child_added");
+          return;
+        }
+        const cid = s.key;
+        if (cid && cid !== myId && !queue[cid] && myId > cid) {
+          db.ref("waitingQueue").off("child_added");
+          findMatch();
+        }
+      });
+    }
+  } catch (e) {
+    addSysMsg("Match error: " + (e.message || e));
   }
 }
 
