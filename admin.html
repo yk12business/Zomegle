@@ -8,8 +8,10 @@
     * { box-sizing: border-box; }
     body { font-family: sans-serif; background: #111; color: #fff; margin: 0; padding: 15px; }
     .hidden { display: none; }
-    #loginBox { max-width: 320px; margin: 80px auto; background: #1e1e1e; padding: 20px; border-radius: 10px; text-align: center; }
-    #loginBox input { width: 100%; padding: 10px; margin: 10px 0; border-radius: 6px; border: none; background: #2c2c2c; color: #fff; }
+    #loginBox { max-width: 340px; margin: 80px auto; background: #1e1e1e; padding: 20px; border-radius: 10px; text-align: center; }
+    #loginBox input { width: 100%; padding: 10px; margin: 8px 0; border-radius: 6px; border: none; background: #2c2c2c; color: #fff; }
+    #loginError { color: #ff6b6b; font-size: 13px; margin-top: 8px; min-height: 18px; }
+    .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
     .tabs { display: flex; gap: 8px; margin-bottom: 15px; }
     .tab-btn { flex: 1; padding: 10px; border: none; border-radius: 6px; background: #262626; color: #ccc; cursor: pointer; font-weight: bold; }
     .tab-btn.active { background: #007bff; color: #fff; }
@@ -19,6 +21,7 @@
     button { padding: 8px 12px; border: none; border-radius: 5px; cursor: pointer; font-size: 13px; font-weight: bold; margin-left: 4px; }
     .watch-btn { background: #28a745; color: #fff; }
     .ban-btn { background: #dc3545; color: #fff; }
+    .logout-btn { background: #444; color: #fff; }
     #liveModal { background: #1c1c1c; padding: 15px; border-radius: 10px; margin-bottom: 15px; text-align: center; border: 2px solid #007bff; }
     video { width: 100%; max-width: 480px; background: #000; border-radius: 8px; }
   </style>
@@ -27,12 +30,17 @@
 
   <div id="loginBox">
     <h3>Admin Login</h3>
-    <input type="password" id="passInput" placeholder="Enter Admin Password" />
-    <button onclick="checkPass()" style="background:#007bff;color:#fff;width:100%;padding:10px;margin:0;">Unlock Panel</button>
+    <input type="email" id="emailInput" placeholder="Admin Email" autocomplete="email" />
+    <input type="password" id="passInput" placeholder="Admin Password" autocomplete="current-password" />
+    <button id="loginBtn" onclick="loginAdmin()" style="background:#007bff;color:#fff;width:100%;padding:10px;margin:6px 0 0;">Login</button>
+    <div id="loginError"></div>
   </div>
 
   <div id="dashboard" class="hidden">
-    <h2 style="margin-top:0;">Zomegle Admin Live Panel</h2>
+    <div class="header-bar">
+      <h2 style="margin:0;">Zomegle Admin Live Panel</h2>
+      <button class="logout-btn" onclick="logoutAdmin()">Logout</button>
+    </div>
 
     <div id="liveModal" class="hidden">
       <h4 id="watchingTitle" style="margin:0 0 8px;">Watching Live</h4>
@@ -50,10 +58,10 @@
   </div>
 
   <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
   <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
   <script>
-    // APNA PASSWORD YAHAN CHANGE KAR SAKTE HO
-    const ADMIN_PASS = "admin123";
+    const ADMIN_UID = "xomEj2GYtfZ2L7UVgpB9MPwyi5g1";
 
     const firebaseConfig = {
       apiKey: "AIzaSyA0yXkYi4YjNG-WbJlMPpXYUftmWy6zXE8",
@@ -65,6 +73,7 @@
       appId: "1:686314610775:web:9758605ddff3be624ac312"
     };
     firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
     const db = firebase.database();
 
     const rtcConfig = {
@@ -78,15 +87,55 @@
     let currentFilter = "all";
     let adminPC = null;
     let currentTarget = null;
+    let isListening = false;
 
-    function checkPass() {
-      if (document.getElementById("passInput").value === ADMIN_PASS) {
+    auth.onAuthStateChanged(user => {
+      if (user && user.uid === ADMIN_UID) {
         document.getElementById("loginBox").classList.add("hidden");
         document.getElementById("dashboard").classList.remove("hidden");
-        startListening();
+        if (!isListening) startListening();
       } else {
-        alert("Wrong password!");
+        if (user) auth.signOut();
+        document.getElementById("dashboard").classList.add("hidden");
+        document.getElementById("loginBox").classList.remove("hidden");
+        if (isListening) {
+          db.ref("onlineUsers").off();
+          isListening = false;
+        }
       }
+    });
+
+    async function loginAdmin() {
+      const email = document.getElementById("emailInput").value.trim();
+      const pass = document.getElementById("passInput").value;
+      const errEl = document.getElementById("loginError");
+      const btn = document.getElementById("loginBtn");
+
+      errEl.innerText = "";
+      if (!email || !pass) {
+        errEl.innerText = "Enter email and password.";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.innerText = "Logging in...";
+      try {
+        const cred = await auth.signInWithEmailAndPassword(email, pass);
+        if (cred.user.uid !== ADMIN_UID) {
+          await auth.signOut();
+          errEl.innerText = "Unauthorized account.";
+        }
+      } catch (e) {
+        errEl.innerText = "Invalid email or password.";
+      } finally {
+        btn.disabled = false;
+        btn.innerText = "Login";
+      }
+    }
+
+    function logoutAdmin() {
+      stopWatching();
+      auth.signOut();
     }
 
     function setFilter(f) {
@@ -97,6 +146,7 @@
     }
 
     function startListening() {
+      isListening = true;
       db.ref("onlineUsers").on("value", snap => {
         allUsers = snap.val() || {};
         renderList();
