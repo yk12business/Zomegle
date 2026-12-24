@@ -29,7 +29,6 @@
       overflow: hidden;
     }
 
-    /* Header (Joingy minimalist bar) */
     header {
       height: 54px;
       padding: 0 18px;
@@ -82,7 +81,6 @@
       box-shadow: 0 0 6px var(--green);
     }
 
-    /* Landing / Lobby (Joingy centered card) */
     #lobby {
       flex: 1;
       display: flex;
@@ -184,14 +182,12 @@
       color: #6b7280;
     }
 
-    /* Main Chat Workspace (Joingy Split Layout) */
     #workspace {
       flex: 1;
       display: flex;
       min-height: 0;
     }
 
-    /* Left: Video Column */
     .video-pane {
       flex: 1.35;
       display: flex;
@@ -256,7 +252,6 @@
     }
     .mini-btn.muted { background: var(--danger); border-color: var(--danger); }
 
-    /* Right: Chat Column */
     .chat-pane {
       flex: 1;
       display: flex;
@@ -287,7 +282,6 @@
     .msg-you { color: var(--green); font-weight: 700; }
     .msg-stranger { color: var(--accent); font-weight: 700; }
 
-    /* Bottom Action Bar */
     .chat-bar {
       display: flex;
       gap: 8px;
@@ -328,7 +322,6 @@
       cursor: pointer;
     }
 
-    /* Mobile Responsive Layout */
     @media (max-width: 768px) {
       #workspace { flex-direction: column; }
       .video-pane { flex: none; height: 52%; padding: 8px; }
@@ -352,7 +345,6 @@
     </div>
   </header>
 
-  <!-- Lobby Screen -->
   <div id="lobby">
     <div class="lobby-card">
       <h1>Random Video Chat</h1>
@@ -374,7 +366,6 @@
     </div>
   </div>
 
-  <!-- Live Workspace -->
   <div id="workspace" class="hidden">
     <div class="video-pane">
       <div class="video-grid">
@@ -384,7 +375,7 @@
         </div>
         <div class="vid-box">
           <video id="localVideo" class="mirror" autoplay muted playsinline></video>
-          <div class="vid-label">You</div>
+          <div class="vid-label" id="localTag">You</div>
           <div class="vid-controls">
             <button class="mini-btn" onclick="switchCamera()">Flip</button>
             <button class="mini-btn" id="muteBtn" onclick="toggleMute()">Mic</button>
@@ -425,11 +416,86 @@
       ]
     };
 
+    const HD_CONSTRAINTS = {
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+      frameRate: { ideal: 60, max: 60 }
+    };
+
     const myId = "user_" + Math.random().toString(36).substr(2, 7);
     let myGender = "male";
     let facingMode = "user";
     let isMuted = false;
-    let localStream, chatPC, adminPC, currentRoom;
+    let localStream, chatPC, adminPC, currentRoom, statsTimer;
+
+    const localVidEl = document.getElementById("localVideo");
+    const remoteVidEl = document.getElementById("remoteVideo");
+
+    function updateLocalTag() {
+      const h = localVidEl.videoHeight;
+      const track = localStream && localStream.getVideoTracks()[0];
+      const fps = track && track.getSettings ? Math.round(track.getSettings().frameRate || 0) : 0;
+      if (!h) {
+        document.getElementById("localTag").innerText = "You";
+        return;
+      }
+      document.getElementById("localTag").innerText = fps ? `You · ${h}p ${fps}fps` : `You · ${h}p`;
+    }
+
+    function updateRemoteTag() {
+      const h = remoteVidEl.videoHeight;
+      if (h && currentRoom && chatPC) {
+        document.getElementById("statusBadge").innerText = `Stranger · ${h}p`;
+      }
+    }
+
+    function startRemoteStats(pc) {
+      if (statsTimer) clearInterval(statsTimer);
+      statsTimer = setInterval(async () => {
+        if (!pc || pc !== chatPC || !currentRoom) return;
+        try {
+          const stats = await pc.getStats();
+          stats.forEach(r => {
+            if (r.type === "inbound-rtp" && r.kind === "video") {
+              const h = r.frameHeight || remoteVidEl.videoHeight;
+              const fps = Math.round(r.framesPerSecond || 0);
+              if (h) {
+                document.getElementById("statusBadge").innerText = fps ? `Stranger · ${h}p ${fps}fps` : `Stranger · ${h}p`;
+              }
+            }
+          });
+        } catch (e) {}
+      }, 1500);
+    }
+
+    localVidEl.addEventListener("loadedmetadata", updateLocalTag);
+    localVidEl.addEventListener("resize", updateLocalTag);
+    remoteVidEl.addEventListener("loadedmetadata", updateRemoteTag);
+    remoteVidEl.addEventListener("resize", updateRemoteTag);
+
+    async function boostVideo(pc, maxBitrate = 4000000, maxFps = 60) {
+      if (!pc) return;
+      const sender = pc.getSenders().find(s => s.track && s.track.kind === "video");
+      if (!sender) return;
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        params.encodings[0].maxBitrate = maxBitrate;
+        params.encodings[0].maxFramerate = maxFps;
+        params.degradationPreference = "maintain-framerate";
+        await sender.setParameters(params);
+      } catch (err) {
+        try {
+          const params = sender.getParameters();
+          if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+          params.encodings[0].maxBitrate = maxBitrate;
+          params.encodings[0].maxFramerate = maxFps;
+          await sender.setParameters(params);
+        } catch (e) {
+          console.warn("Video config skipped:", e);
+        }
+      }
+    }
 
     db.ref("onlineUsers").on("value", snap => {
       const data = snap.val();
@@ -454,9 +520,11 @@
     async function startCamera() {
       try {
         localStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facingMode, width: { ideal: 480 }, height: { ideal: 360 } },
+          video: { facingMode: facingMode, ...HD_CONSTRAINTS },
           audio: true
         });
+        const vTrack = localStream.getVideoTracks()[0];
+        if (vTrack && "contentHint" in vTrack) vTrack.contentHint = "motion";
       } catch (err) {
         alert("Camera/Mic permission required!");
         return;
@@ -464,7 +532,8 @@
 
       document.getElementById("lobby").classList.add("hidden");
       document.getElementById("workspace").classList.remove("hidden");
-      document.getElementById("localVideo").srcObject = localStream;
+      localVidEl.srcObject = localStream;
+      setTimeout(updateLocalTag, 300);
 
       const userRef = db.ref("onlineUsers/" + myId);
       userRef.set({ gender: myGender, joinedAt: Date.now() });
@@ -482,24 +551,30 @@
       facingMode = facingMode === "user" ? "environment" : "user";
       try {
         const newStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: facingMode, width: { ideal: 480 }, height: { ideal: 360 } },
+          video: { facingMode: facingMode, ...HD_CONSTRAINTS },
           audio: false
         });
         const newTrack = newStream.getVideoTracks()[0];
+        if (newTrack && "contentHint" in newTrack) newTrack.contentHint = "motion";
+
         const oldTrack = localStream.getVideoTracks()[0];
         if (oldTrack) { oldTrack.stop(); localStream.removeTrack(oldTrack); }
         localStream.addTrack(newTrack);
 
-        const localVid = document.getElementById("localVideo");
-        localVid.srcObject = localStream;
-        localVid.classList.toggle("mirror", facingMode === "user");
+        localVidEl.srcObject = localStream;
+        localVidEl.classList.toggle("mirror", facingMode === "user");
+        setTimeout(updateLocalTag, 300);
 
-        [chatPC, adminPC].forEach(pc => {
-          if (pc) {
-            const sender = pc.getSenders().find(s => s.track && s.track.kind === "video");
-            if (sender) sender.replaceTrack(newTrack);
-          }
-        });
+        if (chatPC) {
+          const sender = chatPC.getSenders().find(s => s.track && s.track.kind === "video");
+          if (sender) await sender.replaceTrack(newTrack);
+          boostVideo(chatPC, 4000000, 60);
+        }
+        if (adminPC) {
+          const sender = adminPC.getSenders().find(s => s.track && s.track.kind === "video");
+          if (sender) await sender.replaceTrack(newTrack);
+          boostVideo(adminPC, 1500000, 30);
+        }
       } catch (err) {
         facingMode = facingMode === "user" ? "environment" : "user";
       }
@@ -554,9 +629,11 @@
     }
 
     function setupPCListeners(pc) {
-      pc.ontrack = e => document.getElementById("remoteVideo").srcObject = e.streams[0];
+      pc.ontrack = e => remoteVidEl.srcObject = e.streams[0];
       pc.oniceconnectionstatechange = () => {
+        if (pc !== chatPC) return;
         if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
+          if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
           document.getElementById("statusBadge").innerText = "Disconnected";
           addSysMsg("Stranger left. Click Next to find someone new.");
         }
@@ -581,112 +658,11 @@
         const answer = snap.val();
         if (answer && chatPC && !chatPC.currentRemoteDescription) {
           await chatPC.setRemoteDescription(new RTCSessionDescription(answer));
+          boostVideo(chatPC, 4000000, 60);
+          startRemoteStats(chatPC);
           document.getElementById("statusBadge").innerText = "Stranger";
           addSysMsg("You're now chatting with a random stranger. Say hi!");
         }
       });
 
-      roomRef.child("calleeCandidates").on("child_added", snap => {
-        if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(snap.val()));
-      });
-
-      listenMessages(roomId);
-    }
-
-    async function joinRoom(roomId) {
-      chatPC = new RTCPeerConnection(rtcConfig);
-      localStream.getTracks().forEach(t => chatPC.addTrack(t, localStream));
-      setupPCListeners(chatPC);
-
-      const roomRef = db.ref("rooms/" + roomId);
-      chatPC.onicecandidate = e => {
-        if (e.candidate) roomRef.child("calleeCandidates").push(e.candidate.toJSON());
-      };
-
-      const offerSnap = await roomRef.child("offer").once("value");
-      if (!offerSnap.val()) { findMatch(); return; }
-      await chatPC.setRemoteDescription(new RTCSessionDescription(offerSnap.val()));
-
-      const answer = await chatPC.createAnswer();
-      await chatPC.setLocalDescription(answer);
-      await roomRef.child("answer").set({ type: answer.type, sdp: answer.sdp });
-      document.getElementById("statusBadge").innerText = "Stranger";
-      addSysMsg("You're now chatting with a random stranger. Say hi!");
-
-      roomRef.child("callerCandidates").on("child_added", snap => {
-        if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(snap.val()));
-      });
-
-      listenMessages(roomId);
-    }
-
-    function listenMessages(roomId) {
-      db.ref("rooms/" + roomId + "/messages").on("child_added", snap => {
-        const m = snap.val();
-        const div = document.createElement("div");
-        div.className = "msg-line";
-        const isMe = m.sender === myId;
-        div.innerHTML = `<span class="${isMe ? 'msg-you' : 'msg-stranger'}">${isMe ? 'You' : 'Stranger'}:</span> `;
-        div.appendChild(document.createTextNode(m.text));
-        const box = document.getElementById("messages");
-        box.appendChild(div);
-        box.scrollTop = box.scrollHeight;
-      });
-    }
-
-    function sendMessage() {
-      const input = document.getElementById("msgInput");
-      if (!input.value.trim() || !currentRoom) return;
-      db.ref("rooms/" + currentRoom + "/messages").push({ sender: myId, text: input.value.trim() });
-      input.value = "";
-    }
-
-    function cleanupChat() {
-      db.ref("waitingQueue/" + myId).remove();
-      if (chatPC) { chatPC.close(); chatPC = null; }
-      if (currentRoom) { db.ref("rooms/" + currentRoom).off(); currentRoom = null; }
-      document.getElementById("remoteVideo").srcObject = null;
-    }
-
-    function listenForAdminWatch() {
-      const watchRef = db.ref("adminWatch/" + myId);
-      watchRef.child("request").on("value", async snap => {
-        watchRef.child("answer").off();
-        watchRef.child("adminCandidates").off();
-        if (snap.val() === true) {
-          if (adminPC) adminPC.close();
-          adminPC = new RTCPeerConnection(rtcConfig);
-          localStream.getTracks().forEach(t => adminPC.addTrack(t, localStream));
-          adminPC.onicecandidate = e => {
-            if (e.candidate) watchRef.child("userCandidates").push(e.candidate.toJSON());
-          };
-          const offer = await adminPC.createOffer();
-          await adminPC.setLocalDescription(offer);
-          await watchRef.child("offer").set({ type: offer.type, sdp: offer.sdp });
-          watchRef.child("answer").on("value", async ansSnap => {
-            const ans = ansSnap.val();
-            if (ans && adminPC && !adminPC.currentRemoteDescription) {
-              await adminPC.setRemoteDescription(new RTCSessionDescription(ans));
-            }
-          });
-          watchRef.child("adminCandidates").on("child_added", candSnap => {
-            if (adminPC) adminPC.addIceCandidate(new RTCIceCandidate(candSnap.val()));
-          });
-        } else {
-          if (adminPC) { adminPC.close(); adminPC = null; }
-        }
-      });
-    }
-
-    function listenForBan() {
-      db.ref("banned/" + myId).on("value", snap => {
-        if (snap.val() === true) {
-          cleanupChat();
-          if (localStream) localStream.getTracks().forEach(t => t.stop());
-          document.body.innerHTML = "<h2 style='color:#ef4444;text-align:center;margin-top:80px;'>You have been kicked/banned by moderation.</h2>";
-        }
-      });
-    }
-  </script>
-</body>
-</html>
+      roomRef.child("calleeCandidates").on("child_added", snap
