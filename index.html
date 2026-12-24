@@ -261,4 +261,403 @@ button,input{font:inherit;color:inherit}
       </div>
       <div class="chat-bar">
         <button id="nextBtn" onclick="handleNext()">Next</button>
+        <input id="msgInput" placeholder="Message..." oninput="handleTyping()" onkeydown="if(event.key==='Enter') sendMessage()" />
+        <button id="sendBtn" onclick="sendMessage()" title="Send">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="modalBg" class="modal-bg hidden" onclick="if(event.target===this) closeModal()">
+  <div class="modal" id="modalBox"></div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyA0yXkYi4YjNG-WbJlMPpXYUftmWy6zXE8",
+  authDomain: "zomegle-e00ab.firebaseapp.com",
+  databaseURL: "https://zomegle-e00ab-default-rtdb.firebaseio.com",
+  projectId: "zomegle-e00ab",
+  storageBucket: "zomegle-e00ab.firebasestorage.app",
+  messagingSenderId: "686314610775",
+  appId: "1:686314610775:web:9758605ddff3be624ac312"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+const rtcConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }] };
+const HD_CONSTRAINTS = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, max: 60 } };
+
+const SVG = {
+  mic: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>`,
+  micOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/></svg>`,
+  cam: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>`,
+  camOff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`,
+  snd: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`,
+  sndOff: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+  user: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.5" r="4.2"/><path d="M4.5 20.5c.8-4.2 3.8-6.5 7.5-6.5s6.7 2.3 7.5 6.5z"/></svg>`
+};
+
+const myId = "user_" + Math.random().toString(36).substr(2, 7);
+let myGender = "male", facingMode = "user", isMuted = false, isCamOff = false, soundOn = true;
+let localStream = null, chatPC = null, adminPC = null, currentRoom = null, isMatched = false;
+let nextArmed = false, nextTimer = null, typingTimer = null, toastTimer = null;
+
+const $ = id => document.getElementById(id);
+const localVid = $("localVideo"), remoteVid = $("remoteVideo");
+$("muteBtn").innerHTML = SVG.mic;
+$("camBtn").innerHTML = SVG.cam;
+$("soundBtn").innerHTML = SVG.snd;
+
+(function buildWall() {
+  const grads = [
+    "linear-gradient(145deg,#172554,#0f172a)", "linear-gradient(145deg,#3b0764,#111827)",
+    "linear-gradient(145deg,#0f3d3e,#0b1120)", "linear-gradient(145deg,#1f2937,#090d16)",
+    "linear-gradient(145deg,#431407,#111827)", "linear-gradient(145deg,#1e1b4b,#0f172a)",
+    "linear-gradient(145deg,#083344,#0f172a)", "linear-gradient(145deg,#3f1d2e,#0d1117)"
+  ];
+  const durs = [34, 42, 38, 46, 32];
+  const grid = $("tileGrid");
+  for (let c = 0; c < 5; c++) {
+    const col = document.createElement("div");
+    col.className = "tile-col " + (c % 2 === 0 ? "up" : "down");
+    col.style.setProperty("--dur", durs[c] + "s");
+    let html = "";
+    for (let k = 0; k < 2; k++) {
+      for (let i = 0; i < 6; i++) {
+        html += `<div class="tile" style="background:${grads[(c * 3 + i) % grads.length]}">${SVG.user}</div>`;
+      }
+    }
+    col.innerHTML = html;
+    grid.appendChild(col);
+  }
+})();
+
+function showToast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+function playChime() {
+  if (!soundOn) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine"; o.frequency.setValueAtTime(587, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+    g.gain.setValueAtTime(0.05, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+    o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.28);
+  } catch (e) {}
+}
+function toggleSound() {
+  soundOn = !soundOn;
+  $("soundBtn").innerHTML = soundOn ? SVG.snd : SVG.sndOff;
+  $("soundBtn").classList.toggle("off", !soundOn);
+  showToast(soundOn ? "Match sound ON" : "Match sound OFF");
+}
+function setGender(g) {
+  myGender = g;
+  $("gMale").classList.toggle("active", g === "male");
+  $("gFemale").classList.toggle("active", g === "female");
+}
+function addSysMsg(text) {
+  const d = document.createElement("div"); d.className = "msg-sys"; d.textContent = text;
+  $("messages").appendChild(d); $("messages").scrollTop = $("messages").scrollHeight;
+}
+function openModal(type) {
+  const box = $("modalBox");
+  const views = {
+    vip: `<h3>🔒 Gender Filter (VIP)</h3><p>Random matching is free for everyone so queues stay fast. Selecting Male or Female only is a VIP perk launching soon.</p><div class="modal-btns"><button class="m-btn primary" onclick="closeModal()">Got it, Start Random</button></div>`,
+    rules: `<h3>Safety & Rules</h3><ul><li>You must be 18 or older to use Zomegle.</li><li>No nudity, harassment, spam, or illegal content.</li><li>Live moderation is active — violations lead to a ban.</li></ul><div class="modal-btns"><button class="m-btn primary" onclick="closeModal()">I Agree</button></div>`,
+    terms: `<h3>Terms of Service</h3><p>Zomegle connects adults for live peer-to-peer chat. You are responsible for your conduct. Accounts violating safety rules may be blocked without notice.</p><div class="modal-btns"><button class="m-btn" onclick="closeModal()">Close</button></div>`,
+    privacy: `<h3>Privacy Policy</h3><p>Video streams run peer-to-peer over WebRTC. We do not record or permanently store video calls on our servers. Temporary signaling data is cleared automatically.</p><div class="modal-btns"><button class="m-btn" onclick="closeModal()">Close</button></div>`,
+    camerr: `<h3>Camera Access Needed</h3><p>Please allow Camera & Microphone permission in your browser site settings, then tap START again.</p><div class="modal-btns"><button class="m-btn primary" onclick="closeModal()">Okay</button></div>`,
+    report: `<h3>Report Stranger</h3><p>Choose a reason. This will alert moderation and skip to the next chat.</p><div class="modal-btns"><button class="m-btn danger" onclick="submitReport('Inappropriate content')">Inappropriate Content</button><button class="m-btn danger" onclick="submitReport('Spam / Fake')">Spam or Fake Stream</button><button class="m-btn danger" onclick="submitReport('Harassment')">Harassment / Abuse</button><button class="m-btn" onclick="closeModal()">Cancel</button></div>`
+  };
+  box.innerHTML = views[type] || "";
+  $("modalBg").classList.remove("hidden");
+}
+function closeModal() { $("modalBg").classList.add("hidden"); }
+function submitReport(reason) {
+  db.ref("reports").push({ reporter: myId, roomId: currentRoom || "none", reason, ts: Date.now() });
+  closeModal(); showToast("Report sent to moderation");
+  if (localStream) findMatch();
+}
+
+db.ref("onlineUsers").on("value", snap => {
+  const n = snap.val() ? Object.keys(snap.val()).length : 0;
+  $("onlineCount").textContent = n;
+  $("wsOnline").textContent = n;
+});
+  async function boostVideo(pc, maxBitrate = 4000000, maxFps = 60) {
+  if (!pc) return;
+  const sender = pc.getSenders().find(s => s.track && s.track.kind === "video");
+  if (!sender) return;
+  try {
+    const p = sender.getParameters();
+    if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+    p.encodings[0].maxBitrate = maxBitrate;
+    p.encodings[0].maxFramerate = maxFps;
+    p.degradationPreference = "maintain-framerate";
+    await sender.setParameters(p);
+  } catch (e) {}
+}
+
+async function startCamera() {
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode, ...HD_CONSTRAINTS }, audio: true });
+    const vt = localStream.getVideoTracks()[0];
+    if (vt && "contentHint" in vt) vt.contentHint = "motion";
+  } catch (e) { openModal("camerr"); return; }
+
+  $("lobby").classList.add("hidden");
+  $("workspace").classList.remove("hidden");
+  localVid.srcObject = localStream;
+  localVid.classList.toggle("mirror", facingMode === "user");
+
+  db.ref("onlineUsers/" + myId).set({ gender: myGender, joinedAt: Date.now() });
+  db.ref("onlineUsers/" + myId).onDisconnect().remove();
+  db.ref("waitingQueue/" + myId).onDisconnect().remove();
+  db.ref("adminWatch/" + myId).onDisconnect().remove();
+
+  listenForBan();
+  listenForAdminWatch();
+  findMatch();
+}
+
+function stopChat() {
+  cleanupChat();
+  db.ref("onlineUsers/" + myId).remove();
+  db.ref("adminWatch/" + myId + "/request").off();
+  db.ref("adminWatch/" + myId).remove();
+  db.ref("banned/" + myId).off();
+  if (adminPC) { adminPC.close(); adminPC = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  isMuted = false; isCamOff = false;
+  $("muteBtn").innerHTML = SVG.mic; $("muteBtn").classList.remove("off");
+  $("camBtn").innerHTML = SVG.cam; $("camBtn").classList.remove("off");
+  $("workspace").classList.add("hidden");
+  $("lobby").classList.remove("hidden");
+}
+
+async function switchCamera() {
+  if (!localStream) return;
+  facingMode = facingMode === "user" ? "environment" : "user";
+  try {
+    const ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode, ...HD_CONSTRAINTS }, audio: false });
+    const nt = ns.getVideoTracks()[0];
+    if (nt && "contentHint" in nt) nt.contentHint = "motion";
+    nt.enabled = !isCamOff;
+    const old = localStream.getVideoTracks()[0];
+    if (old) { old.stop(); localStream.removeTrack(old); }
+    localStream.addTrack(nt);
+    localVid.srcObject = localStream;
+    localVid.classList.toggle("mirror", facingMode === "user");
+    for (const [pc, br, fps] of [[chatPC, 4000000, 60], [adminPC, 1500000, 30]]) {
+      if (pc) {
+        const s = pc.getSenders().find(x => x.track && x.track.kind === "video");
+        if (s) await s.replaceTrack(nt);
+        boostVideo(pc, br, fps);
+      }
+    }
+  } catch (e) { facingMode = facingMode === "user" ? "environment" : "user"; }
+}
+function toggleMute() {
+  if (!localStream) return; isMuted = !isMuted;
+  localStream.getAudioTracks().forEach(t => t.enabled = !isMuted);
+  $("muteBtn").innerHTML = isMuted ? SVG.micOff : SVG.mic;
+  $("muteBtn").classList.toggle("off", isMuted);
+}
+function toggleCam() {
+  if (!localStream) return; isCamOff = !isCamOff;
+  localStream.getVideoTracks().forEach(t => t.enabled = !isCamOff);
+  $("camBtn").innerHTML = isCamOff ? SVG.camOff : SVG.cam;
+  $("camBtn").classList.toggle("off", isCamOff);
+}
+
+function disarmNext() {
+  nextArmed = false; clearTimeout(nextTimer);
+  $("nextBtn").textContent = "Next"; $("nextBtn").classList.remove("confirm");
+}
+function handleNext() {
+  if (isMatched && !nextArmed) {
+    nextArmed = true; $("nextBtn").textContent = "Sure?"; $("nextBtn").classList.add("confirm");
+    nextTimer = setTimeout(disarmNext, 3000);
+    return;
+  }
+  disarmNext(); findMatch();
+}
+function onMatched() {
+  if (isMatched) return; isMatched = true;
+  $("searchingOverlay").classList.add("hidden");
+  $("remoteLabel").textContent = "Stranger";
+  addSysMsg("Connected! Say hi to your new match.");
+  playChime();
+}
+
+async function findMatch() {
+  if (!localStream) return;
+  cleanupChat();
+  $("searchingOverlay").classList.remove("hidden");
+  $("searchingText").textContent = "Searching for someone new...";
+  $("remoteLabel").textContent = "Searching...";
+  $("messages").innerHTML = "";
+  $("typingRow").classList.add("hidden");
+  $("icebreakers").classList.remove("hidden");
+  addSysMsg("Looking for a random stranger...");
+
+  const snap = await db.ref("waitingQueue").once("value");
+  if (!localStream) return;
+  const queue = snap.val() || {};
+  let matchedRoom = null;
+  for (const cid of Object.keys(queue).filter(id => id !== myId)) {
+    const c = queue[cid];
+    const res = await db.ref("waitingQueue/" + cid).transaction(cur => (cur && cur.roomId === c.roomId) ? null : undefined);
+    if (res.committed) { matchedRoom = c.roomId; break; }
+  }
+  if (!localStream) return;
+  if (matchedRoom) { currentRoom = matchedRoom; joinRoom(currentRoom); }
+  else {
+    currentRoom = "room_" + myId + "_" + Date.now();
+    await createRoom(currentRoom);
+    if (!localStream) return;
+    await db.ref("waitingQueue/" + myId).set({ id: myId, roomId: currentRoom, ts: Date.now() });
+  }
+}
+
+function setupPC(pc) {
+  pc.ontrack = e => { remoteVid.srcObject = e.streams[0]; $("searchingOverlay").classList.add("hidden"); };
+  pc.oniceconnectionstatechange = () => {
+    if (pc !== chatPC) return;
+    if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
+      isMatched = false; disarmNext();
+      $("remoteLabel").textContent = "Disconnected";
+      $("searchingOverlay").classList.remove("hidden");
+      $("searchingText").textContent = "Stranger disconnected. Tap Next!";
+      addSysMsg("Stranger left. Tap Next for a new match.");
+    }
+  };
+}
+
+async function createRoom(roomId) {
+  chatPC = new RTCPeerConnection(rtcConfig);
+  localStream.getTracks().forEach(t => chatPC.addTrack(t, localStream));
+  setupPC(chatPC);
+  const r = db.ref("rooms/" + roomId);
+  chatPC.onicecandidate = e => { if (e.candidate) r.child("callerCandidates").push(e.candidate.toJSON()); };
+  const offer = await chatPC.createOffer();
+  await chatPC.setLocalDescription(offer);
+  await r.child("offer").set({ type: offer.type, sdp: offer.sdp });
+  r.child("answer").on("value", async snap => {
+    const ans = snap.val();
+    if (ans && chatPC && !chatPC.currentRemoteDescription) {
+      await chatPC.setRemoteDescription(new RTCSessionDescription(ans));
+      boostVideo(chatPC, 4000000, 60); onMatched();
+    }
+  });
+  r.child("calleeCandidates").on("child_added", s => { if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(s.val())).catch(() => {}); });
+  listenRoom(roomId);
+}
+
+async function joinRoom(roomId) {
+  chatPC = new RTCPeerConnection(rtcConfig);
+  localStream.getTracks().forEach(t => chatPC.addTrack(t, localStream));
+  setupPC(chatPC);
+  const r = db.ref("rooms/" + roomId);
+  chatPC.onicecandidate = e => { if (e.candidate) r.child("calleeCandidates").push(e.candidate.toJSON()); };
+  const offerSnap = await r.child("offer").once("value");
+  if (!offerSnap.val()) { findMatch(); return; }
+  await chatPC.setRemoteDescription(new RTCSessionDescription(offerSnap.val()));
+  const ans = await chatPC.createAnswer();
+  await chatPC.setLocalDescription(ans);
+  await r.child("answer").set({ type: ans.type, sdp: ans.sdp });
+  boostVideo(chatPC, 4000000, 60); onMatched();
+  r.child("callerCandidates").on("child_added", s => { if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(s.val())).catch(() => {}); });
+  listenRoom(roomId);
+}
+
+function listenRoom(roomId) {
+  const r = db.ref("rooms/" + roomId);
+  r.child("messages").on("child_added", snap => {
+    const m = snap.val(); if (!m || !m.text) return;
+    $("icebreakers").classList.add("hidden");
+    const row = document.createElement("div"); row.className = "bubble-row " + (m.sender === myId ? "me" : "them");
+    const b = document.createElement("div"); b.className = "bubble"; b.textContent = m.text;
+    const t = document.createElement("div"); t.className = "bubble-time";
+    t.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    row.appendChild(b); row.appendChild(t);
+    $("messages").appendChild(row); $("messages").scrollTop = $("messages").scrollHeight;
+  });
+  r.child("typing").on("value", snap => {
+    const v = snap.val() || {};
+    const other = Object.keys(v).some(k => k !== myId && v[k] === true);
+    $("typingRow").classList.toggle("hidden", !other);
+  });
+}
+function handleTyping() {
+  if (!currentRoom) return;
+  const ref = db.ref("rooms/" + currentRoom + "/typing/" + myId);
+  ref.set(true); clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => ref.set(false), 1600);
+}
+function quickSend(txt) { $("msgInput").value = txt; sendMessage(); }
+function sendMessage() {
+  const inp = $("msgInput"), txt = inp.value.trim();
+  if (!txt || !currentRoom) return;
+  db.ref("rooms/" + currentRoom + "/messages").push({ sender: myId, text: txt });
+  db.ref("rooms/" + currentRoom + "/typing/" + myId).set(false);
+  inp.value = "";
+}
+
+function cleanupChat() {
+  disarmNext(); clearTimeout(typingTimer); isMatched = false;
+  db.ref("waitingQueue/" + myId).remove();
+  if (currentRoom) {
+    const r = db.ref("rooms/" + currentRoom);
+    r.child("typing/" + myId).set(false);
+    ["answer", "callerCandidates", "calleeCandidates", "messages", "typing"].forEach(k => r.child(k).off());
+    currentRoom = null;
+  }
+  if (chatPC) { chatPC.close(); chatPC = null; }
+  remoteVid.srcObject = null;
+}
+
+function listenForAdminWatch() {
+  const w = db.ref("adminWatch/" + myId);
+  w.child("request").on("value", async snap => {
+    w.child("answer").off(); w.child("adminCandidates").off();
+    if (snap.val() === true && localStream) {
+      if (adminPC) adminPC.close();
+      adminPC = new RTCPeerConnection(rtcConfig);
+      localStream.getTracks().forEach(t => adminPC.addTrack(t, localStream));
+      adminPC.onicecandidate = e => { if (e.candidate) w.child("userCandidates").push(e.candidate.toJSON()); };
+      const offer = await adminPC.createOffer();
+      await adminPC.setLocalDescription(offer);
+      await w.child("offer").set({ type: offer.type, sdp: offer.sdp });
+      w.child("answer").on("value", async a => {
+        if (a.val() && adminPC && !adminPC.currentRemoteDescription) {
+          await adminPC.setRemoteDescription(new RTCSessionDescription(a.val()));
+          boostVideo(adminPC, 1500000, 30);
+        }
+      });
+      w.child("adminCandidates").on("child_added", c => { if (adminPC) adminPC.addIceCandidate(new RTCIceCandidate(c.val())).catch(() => {}); });
+    } else if (adminPC) { adminPC.close(); adminPC = null; }
+  });
+}
+function listenForBan() {
+  db.ref("banned/" + myId).on("value", snap => {
+    if (snap.val() === true) {
+      stopChat();
+      document.body.innerHTML = "<div style='height:100dvh;display:grid;place-items:center;text-align:center;padding:24px'><h2 style='color:#ef4444'>You have been removed by moderation.</h2></div>";
+    }
+  });
+}
+</script>
+</body>
+</html>
        
