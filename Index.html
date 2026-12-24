@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zomegle - Random Video Chat</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: sans-serif; background: #0f0f0f; color: #fff; margin: 0; padding: 12px; text-align: center; }
+    h2 { margin: 8px 0 4px; font-size: 20px; }
+    .notice { font-size: 12px; color: #aaa; margin: 0 0 12px; }
+    .setup-box { background: #1c1c1c; padding: 15px; border-radius: 10px; max-width: 400px; margin: 15px auto; }
+    .gender-btns { display: flex; gap: 10px; justify-content: center; margin: 12px 0; }
+    .g-btn { flex: 1; padding: 10px; border: 2px solid #333; background: #262626; color: #fff; border-radius: 8px; cursor: pointer; font-size: 15px; }
+    .g-btn.active { border-color: #28a745; background: #1e3a24; }
+    .videos { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 10px 0; }
+    video { width: 48%; min-width: 280px; max-width: 460px; height: 240px; object-fit: cover; background: #000; border-radius: 10px; border: 2px solid #2a2a2a; }
+    button { padding: 10px 18px; font-size: 15px; cursor: pointer; border: none; border-radius: 8px; margin: 4px; font-weight: bold; }
+    #startBtn { background: #28a745; color: #fff; width: 100%; }
+    #nextBtn { background: #007bff; color: #fff; }
+    #chatBox { max-width: 600px; margin: 10px auto; background: #1c1c1c; padding: 10px; border-radius: 10px; text-align: left; }
+    #messages { height: 110px; overflow-y: auto; margin-bottom: 8px; font-size: 14px; line-height: 1.4; }
+    .input-row { display: flex; gap: 6px; }
+    #msgInput { flex: 1; padding: 10px; border-radius: 6px; border: none; background: #2c2c2c; color: #fff; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h2>Zomegle Video Chat</h2>
+  <p class="notice">Note: Video chats are monitored live for safety and moderation.</p>
+
+  <!-- Step 1: Gender Select -->
+  <div id="setupBox" class="setup-box">
+    <p style="margin:0;">Select your gender to start:</p>
+    <div class="gender-btns">
+      <button class="g-btn active" id="btnMale" onclick="selectGender('male')">Male</button>
+      <button class="g-btn" id="btnFemale" onclick="selectGender('female')">Female</button>
+    </div>
+    <button id="startBtn" onclick="startCamera()">Start Video Chat</button>
+  </div>
+
+  <!-- Step 2: Chat UI -->
+  <div id="chatArea" class="hidden">
+    <div class="videos">
+      <video id="localVideo" autoplay muted playsinline></video>
+      <video id="remoteVideo" autoplay playsinline></video>
+    </div>
+
+    <div>
+      <button id="nextBtn" onclick="findMatch()">Next Match</button>
+    </div>
+    <p id="status" style="font-size:14px; color:#ccc;">Searching...</p>
+
+    <div id="chatBox">
+      <div id="messages"></div>
+      <div class="input-row">
+        <input id="msgInput" placeholder="Type a message..." />
+        <button onclick="sendMessage()" style="background:#28a745;color:#fff;margin:0;">Send</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyA0yXkYi4YjNG-WbJlMPpXYUftmWy6zXE8",
+      authDomain: "zomegle-e00ab.firebaseapp.com",
+      databaseURL: "https://zomegle-e00ab-default-rtdb.firebaseio.com",
+      projectId: "zomegle-e00ab",
+      storageBucket: "zomegle-e00ab.firebasestorage.app",
+      messagingSenderId: "686314610775",
+      appId: "1:686314610775:web:9758605ddff3be624ac312"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ]
+    };
+
+    const myId = "user_" + Math.random().toString(36).substr(2, 7);
+    let myGender = "male";
+    let localStream, chatPC, adminPC, currentRoom;
+
+    function selectGender(g) {
+      myGender = g;
+      document.getElementById("btnMale").classList.toggle("active", g === "male");
+      document.getElementById("btnFemale").classList.toggle("active", g === "female");
+    }
+
+    async function startCamera() {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 480, height: 360 }, audio: true });
+      } catch (err) {
+        alert("Camera/Mic permission required!");
+        return;
+      }
+
+      document.getElementById("setupBox").classList.add("hidden");
+      document.getElementById("chatArea").classList.remove("hidden");
+      document.getElementById("localVideo").srcObject = localStream;
+
+      const userRef = db.ref("onlineUsers/" + myId);
+      userRef.set({ gender: myGender, joinedAt: Date.now() });
+      userRef.onDisconnect().remove();
+      db.ref("adminWatch/" + myId).onDisconnect().remove();
+
+      listenForBan();
+      listenForAdminWatch();
+      findMatch();
+    }
+
+    async function findMatch() {
+      cleanupChat();
+      document.getElementById("status").innerText = "Searching for a partner...";
+      document.getElementById("messages").innerHTML = "";
+
+      const waitingRef = db.ref("waiting");
+      const snap = await waitingRef.once("value");
+      const waitingUser = snap.val();
+
+      if (waitingUser && waitingUser.id !== myId) {
+        await waitingRef.remove();
+        currentRoom = waitingUser.roomId;
+        joinRoom(currentRoom);
+      } else {
+        currentRoom = "room_" + myId + "_" + Date.now();
+        await waitingRef.set({ id: myId, roomId: currentRoom });
+        waitingRef.onDisconnect().remove();
+        createRoom(currentRoom);
+      }
+    }
+
+    async function createRoom(roomId) {
+      chatPC = new RTCPeerConnection(rtcConfig);
+      localStream.getTracks().forEach(t => chatPC.addTrack(t, localStream));
+      chatPC.ontrack = e => document.getElementById("remoteVideo").srcObject = e.streams[0];
+
+      const roomRef = db.ref("rooms/" + roomId);
+      chatPC.onicecandidate = e => {
+        if (e.candidate) roomRef.child("callerCandidates").push(e.candidate.toJSON());
+      };
+
+      const offer = await chatPC.createOffer();
+      await chatPC.setLocalDescription(offer);
+      await roomRef.child("offer").set({ type: offer.type, sdp: offer.sdp });
+
+      roomRef.child("answer").on("value", async snap => {
+        const answer = snap.val();
+        if (answer && chatPC && !chatPC.currentRemoteDescription) {
+          await chatPC.setRemoteDescription(new RTCSessionDescription(answer));
+          document.getElementById("status").innerText = "Connected!";
+        }
+      });
+
+      roomRef.child("calleeCandidates").on("child_added", snap => {
+        if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(snap.val()));
+      });
+
+      listenMessages(roomId);
+    }
+
+    async function joinRoom(roomId) {
+      chatPC = new RTCPeerConnection(rtcConfig);
+      localStream.getTracks().forEach(t => chatPC.addTrack(t, localStream));
+      chatPC.ontrack = e => document.getElementById("remoteVideo").srcObject = e.streams[0];
+
+      const roomRef = db.ref("rooms/" + roomId);
+      chatPC.onicecandidate = e => {
+        if (e.candidate) roomRef.child("calleeCandidates").push(e.candidate.toJSON());
+      };
+
+      const offerSnap = await roomRef.child("offer").once("value");
+      if (!offerSnap.val()) { findMatch(); return; }
+      await chatPC.setRemoteDescription(new RTCSessionDescription(offerSnap.val()));
+
+      const answer = await chatPC.createAnswer();
+      await chatPC.setLocalDescription(answer);
+      await roomRef.child("answer").set({ type: answer.type, sdp: answer.sdp });
+      document.getElementById("status").innerText = "Connected!";
+
+      roomRef.child("callerCandidates").on("child_added", snap => {
+        if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(snap.val()));
+      });
+
+      listenMessages(roomId);
+    }
+
+    function listenMessages(roomId) {
+      db.ref("rooms/" + roomId + "/messages").on("child_added", snap => {
+        const m = snap.val();
+        const div = document.createElement("div");
+        div.innerText = (m.sender === myId ? "You: " : "Stranger: ") + m.text;
+        const box = document.getElementById("messages");
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+      });
+    }
+
+    function sendMessage() {
+      const input = document.getElementById("msgInput");
+      if (!input.value.trim() || !currentRoom) return;
+      db.ref("rooms/" + currentRoom + "/messages").push({ sender: myId, text: input.value.trim() });
+      input.value = "";
+    }
+
+    function cleanupChat() {
+      if (chatPC) { chatPC.close(); chatPC = null; }
+      if (currentRoom) { db.ref("rooms/" + currentRoom).off(); currentRoom = null; }
+      document.getElementById("remoteVideo").srcObject = null;
+    }
+
+    function listenForAdminWatch() {
+      const watchRef = db.ref("adminWatch/" + myId);
+      watchRef.child("request").on("value", async snap => {
+        watchRef.child("answer").off();
+        watchRef.child("adminCandidates").off();
+
+        if (snap.val() === true) {
+          if (adminPC) adminPC.close();
+          adminPC = new RTCPeerConnection(rtcConfig);
+          localStream.getTracks().forEach(t => adminPC.addTrack(t, localStream));
+
+          adminPC.onicecandidate = e => {
+            if (e.candidate) watchRef.child("userCandidates").push(e.candidate.toJSON());
+          };
+
+          const offer = await adminPC.createOffer();
+          await adminPC.setLocalDescription(offer);
+          await watchRef.child("offer").set({ type: offer.type, sdp: offer.sdp });
+
+          watchRef.child("answer").on("value", async ansSnap => {
+            const ans = ansSnap.val();
+            if (ans && adminPC && !adminPC.currentRemoteDescription) {
+              await adminPC.setRemoteDescription(new RTCSessionDescription(ans));
+            }
+          });
+
+          watchRef.child("adminCandidates").on("child_added", candSnap => {
+            if (adminPC) adminPC.addIceCandidate(new RTCIceCandidate(candSnap.val()));
+          });
+        } else {
+          if (adminPC) { adminPC.close(); adminPC = null; }
+        }
+      });
+    }
+
+    function listenForBan() {
+      db.ref("banned/" + myId).on("value", snap => {
+        if (snap.val() === true) {
+          cleanupChat();
+          if (localStream) localStream.getTracks().forEach(t => t.stop());
+          document.body.innerHTML = "<h2 style='color:#ff4d4d;margin-top:60px;'>You have been kicked/banned by moderation.</h2>";
+        }
+      });
+    }
+  </script>
+</body>
+</html>
