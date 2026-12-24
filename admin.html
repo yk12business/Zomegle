@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zomegle Admin Panel</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: sans-serif; background: #111; color: #fff; margin: 0; padding: 15px; }
+    .hidden { display: none; }
+    #loginBox { max-width: 320px; margin: 80px auto; background: #1e1e1e; padding: 20px; border-radius: 10px; text-align: center; }
+    #loginBox input { width: 100%; padding: 10px; margin: 10px 0; border-radius: 6px; border: none; background: #2c2c2c; color: #fff; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 15px; }
+    .tab-btn { flex: 1; padding: 10px; border: none; border-radius: 6px; background: #262626; color: #ccc; cursor: pointer; font-weight: bold; }
+    .tab-btn.active { background: #007bff; color: #fff; }
+    .user-row { display: flex; justify-content: space-between; align-items: center; background: #1e1e1e; padding: 10px 12px; border-radius: 8px; margin-bottom: 8px; border: 1px solid #2e2e2e; }
+    .user-info { font-size: 14px; }
+    .tag { font-size: 11px; padding: 2px 6px; border-radius: 4px; background: #333; margin-left: 6px; text-transform: uppercase; }
+    button { padding: 8px 12px; border: none; border-radius: 5px; cursor: pointer; font-size: 13px; font-weight: bold; margin-left: 4px; }
+    .watch-btn { background: #28a745; color: #fff; }
+    .ban-btn { background: #dc3545; color: #fff; }
+    #liveModal { background: #1c1c1c; padding: 15px; border-radius: 10px; margin-bottom: 15px; text-align: center; border: 2px solid #007bff; }
+    video { width: 100%; max-width: 480px; background: #000; border-radius: 8px; }
+  </style>
+</head>
+<body>
+
+  <div id="loginBox">
+    <h3>Admin Login</h3>
+    <input type="password" id="passInput" placeholder="Enter Admin Password" />
+    <button onclick="checkPass()" style="background:#007bff;color:#fff;width:100%;padding:10px;margin:0;">Unlock Panel</button>
+  </div>
+
+  <div id="dashboard" class="hidden">
+    <h2 style="margin-top:0;">Zomegle Admin Live Panel</h2>
+
+    <div id="liveModal" class="hidden">
+      <h4 id="watchingTitle" style="margin:0 0 8px;">Watching Live</h4>
+      <video id="adminVideo" autoplay playsinline controls></video><br />
+      <button onclick="stopWatching()" style="background:#ffc107;color:#000;margin-top:8px;">Stop Watching</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-all" onclick="setFilter('all')">All</button>
+      <button class="tab-btn" id="tab-male" onclick="setFilter('male')">Male</button>
+      <button class="tab-btn" id="tab-female" onclick="setFilter('female')">Female</button>
+    </div>
+
+    <div id="userList">No users online...</div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  <script>
+    // APNA PASSWORD YAHAN CHANGE KAR SAKTE HO
+    const ADMIN_PASS = "admin123";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyA0yXkYi4YjNG-WbJlMPpXYUftmWy6zXE8",
+      authDomain: "zomegle-e00ab.firebaseapp.com",
+      databaseURL: "https://zomegle-e00ab-default-rtdb.firebaseio.com",
+      projectId: "zomegle-e00ab",
+      storageBucket: "zomegle-e00ab.firebasestorage.app",
+      messagingSenderId: "686314610775",
+      appId: "1:686314610775:web:9758605ddff3be624ac312"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+      ]
+    };
+
+    let allUsers = {};
+    let currentFilter = "all";
+    let adminPC = null;
+    let currentTarget = null;
+
+    function checkPass() {
+      if (document.getElementById("passInput").value === ADMIN_PASS) {
+        document.getElementById("loginBox").classList.add("hidden");
+        document.getElementById("dashboard").classList.remove("hidden");
+        startListening();
+      } else {
+        alert("Wrong password!");
+      }
+    }
+
+    function setFilter(f) {
+      currentFilter = f;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("tab-" + f).classList.add("active");
+      renderList();
+    }
+
+    function startListening() {
+      db.ref("onlineUsers").on("value", snap => {
+        allUsers = snap.val() || {};
+        renderList();
+      });
+    }
+
+    function renderList() {
+      const list = document.getElementById("userList");
+      list.innerHTML = "";
+      const keys = Object.keys(allUsers).filter(uid => {
+        if (currentFilter === "all") return true;
+        return allUsers[uid].gender === currentFilter;
+      });
+
+      if (keys.length === 0) {
+        list.innerText = "No users in this section...";
+        return;
+      }
+
+      keys.forEach(uid => {
+        const u = allUsers[uid];
+        const row = document.createElement("div");
+        row.className = "user-row";
+        row.innerHTML = `
+          <div class="user-info">
+            <strong>${uid}</strong>
+            <span class="tag">${u.gender}</span>
+          </div>
+          <div>
+            <button class="watch-btn" onclick="watchUser('${uid}')">Watch Live</button>
+            <button class="ban-btn" onclick="banUser('${uid}')">Kick/Ban</button>
+          </div>
+        `;
+        list.appendChild(row);
+      });
+    }
+
+    async function watchUser(uid) {
+      stopWatching();
+      currentTarget = uid;
+      document.getElementById("liveModal").classList.remove("hidden");
+      document.getElementById("watchingTitle").innerText = "Watching Live: " + uid;
+
+      const watchRef = db.ref("adminWatch/" + uid);
+      await watchRef.remove();
+
+      adminPC = new RTCPeerConnection(rtcConfig);
+      adminPC.ontrack = e => document.getElementById("adminVideo").srcObject = e.streams[0];
+      adminPC.onicecandidate = e => {
+        if (e.candidate) watchRef.child("adminCandidates").push(e.candidate.toJSON());
+      };
+
+      await watchRef.child("request").set(true);
+
+      watchRef.child("offer").on("value", async snap => {
+        const offer = snap.val();
+        if (offer && adminPC && !adminPC.currentRemoteDescription) {
+          await adminPC.setRemoteDescription(new RTCSessionDescription(offer));
+          const answer = await adminPC.createAnswer();
+          await adminPC.setLocalDescription(answer);
+          await watchRef.child("answer").set({ type: answer.type, sdp: answer.sdp });
+        }
+      });
+
+      watchRef.child("userCandidates").on("child_added", snap => {
+        if (adminPC) adminPC.addIceCandidate(new RTCIceCandidate(snap.val()));
+      });
+    }
+
+    function stopWatching() {
+      if (adminPC) { adminPC.close(); adminPC = null; }
+      if (currentTarget) {
+        db.ref("adminWatch/" + currentTarget).off();
+        db.ref("adminWatch/" + currentTarget).remove();
+        currentTarget = null;
+      }
+      document.getElementById("adminVideo").srcObject = null;
+      document.getElementById("liveModal").classList.add("hidden");
+    }
+
+    function banUser(uid) {
+      db.ref("banned/" + uid).set(true);
+      db.ref("onlineUsers/" + uid).remove();
+      if (currentTarget === uid) stopWatching();
+    }
+  </script>
+</body>
+</html>
