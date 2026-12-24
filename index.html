@@ -665,4 +665,111 @@
         }
       });
 
-      roomRef.child("calleeCandidates").on("child_added", snap
+      roomRef.child("calleeCandidates").on("child_added", snap => {
+        if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(snap.val()));
+      });
+
+      listenMessages(roomId);
+    }
+
+    async function joinRoom(roomId) {
+      chatPC = new RTCPeerConnection(rtcConfig);
+      localStream.getTracks().forEach(t => chatPC.addTrack(t, localStream));
+      setupPCListeners(chatPC);
+
+      const roomRef = db.ref("rooms/" + roomId);
+      chatPC.onicecandidate = e => {
+        if (e.candidate) roomRef.child("calleeCandidates").push(e.candidate.toJSON());
+      };
+
+      const offerSnap = await roomRef.child("offer").once("value");
+      if (!offerSnap.val()) { findMatch(); return; }
+      await chatPC.setRemoteDescription(new RTCSessionDescription(offerSnap.val()));
+
+      const answer = await chatPC.createAnswer();
+      await chatPC.setLocalDescription(answer);
+      await roomRef.child("answer").set({ type: answer.type, sdp: answer.sdp });
+      boostVideo(chatPC, 4000000, 60);
+      startRemoteStats(chatPC);
+      document.getElementById("statusBadge").innerText = "Stranger";
+      addSysMsg("You're now chatting with a random stranger. Say hi!");
+
+      roomRef.child("callerCandidates").on("child_added", snap => {
+        if (chatPC) chatPC.addIceCandidate(new RTCIceCandidate(snap.val()));
+      });
+
+      listenMessages(roomId);
+    }
+
+    function listenMessages(roomId) {
+      db.ref("rooms/" + roomId + "/messages").on("child_added", snap => {
+        const m = snap.val();
+        const div = document.createElement("div");
+        div.className = "msg-line";
+        const isMe = m.sender === myId;
+        div.innerHTML = `<span class="${isMe ? 'msg-you' : 'msg-stranger'}">${isMe ? 'You' : 'Stranger'}:</span> `;
+        div.appendChild(document.createTextNode(m.text));
+        const box = document.getElementById("messages");
+        box.appendChild(div);
+        box.scrollTop = box.scrollHeight;
+      });
+    }
+
+    function sendMessage() {
+      const input = document.getElementById("msgInput");
+      if (!input.value.trim() || !currentRoom) return;
+      db.ref("rooms/" + currentRoom + "/messages").push({ sender: myId, text: input.value.trim() });
+      input.value = "";
+    }
+
+    function cleanupChat() {
+      db.ref("waitingQueue/" + myId).remove();
+      if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
+      if (chatPC) { chatPC.close(); chatPC = null; }
+      if (currentRoom) { db.ref("rooms/" + currentRoom).off(); currentRoom = null; }
+      remoteVidEl.srcObject = null;
+    }
+
+    function listenForAdminWatch() {
+      const watchRef = db.ref("adminWatch/" + myId);
+      watchRef.child("request").on("value", async snap => {
+        watchRef.child("answer").off();
+        watchRef.child("adminCandidates").off();
+        if (snap.val() === true) {
+          if (adminPC) adminPC.close();
+          adminPC = new RTCPeerConnection(rtcConfig);
+          localStream.getTracks().forEach(t => adminPC.addTrack(t, localStream));
+          adminPC.onicecandidate = e => {
+            if (e.candidate) watchRef.child("userCandidates").push(e.candidate.toJSON());
+          };
+          const offer = await adminPC.createOffer();
+          await adminPC.setLocalDescription(offer);
+          await watchRef.child("offer").set({ type: offer.type, sdp: offer.sdp });
+          watchRef.child("answer").on("value", async ansSnap => {
+            const ans = ansSnap.val();
+            if (ans && adminPC && !adminPC.currentRemoteDescription) {
+              await adminPC.setRemoteDescription(new RTCSessionDescription(ans));
+              boostVideo(adminPC, 1500000, 30);
+            }
+          });
+          watchRef.child("adminCandidates").on("child_added", candSnap => {
+            if (adminPC) adminPC.addIceCandidate(new RTCIceCandidate(candSnap.val()));
+          });
+        } else {
+          if (adminPC) { adminPC.close(); adminPC = null; }
+        }
+      });
+    }
+
+    function listenForBan() {
+      db.ref("banned/" + myId).on("value", snap => {
+        if (snap.val() === true) {
+          cleanupChat();
+          if (localStream) localStream.getTracks().forEach(t => t.stop());
+          document.body.innerHTML = "<h2 style='color:#ef4444;text-align:center;margin-top:80px;'>You have been kicked/banned by moderation.</h2>";
+        }
+      });
+    }
+  </script>
+</body>
+</html>
